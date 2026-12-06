@@ -45,6 +45,41 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+      - name: Enable built-in password manager
+        shell: python
+        run: |
+          import re
+          from pathlib import Path
+
+          hc = Path("helium-chromium")
+
+          # 1. Remove disable-password-manager.patch from series
+          series = hc / "patches" / "series"
+          lines = [
+              l for l in series.read_text(encoding="utf-8").splitlines()
+              if l.strip() != "helium/core/disable-password-manager.patch"
+          ]
+          series.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+          # 2. Set kCredentialsEnableService to true
+          prefs = hc / "patches/inox-patchset/modify-default-prefs.patch"
+          if prefs.exists():
+              text = prefs.read_text(encoding="utf-8")
+              text = re.sub(
+                  r"(\+\s*prefs::kCredentialsEnableService,\s*)false",
+                  r"\1true",
+                  text
+              )
+              prefs.write_text(text, encoding="utf-8")
+
+          # 3. Update onboarding UI text so it no longer says password manager is missing
+          old_msg = "Helium doesn't have a built-in password manager. Would you like to install one from the Web Store?"
+          new_msg = "Helium has a built-in password manager. You can find it in Settings, under Autofill and passwords. You can also install another one from the Web Store."
+          for p in [hc / "i18n/source.gen.json"] + list((hc / "i18n/translations").glob("*.json")) + list((hc / "patches").rglob("*.patch")):
+              if p.exists():
+                  t = p.read_text(encoding="utf-8")
+                  if old_msg in t:
+                      p.write_text(t.replace(old_msg, new_msg), encoding="utf-8")
       - uses: ./.github/actions/prepare-environment
       - uses: ./.github/actions/stage
         id: stage
